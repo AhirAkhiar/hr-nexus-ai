@@ -93,6 +93,14 @@ class UserCreate(BaseModel):
     is_active: bool = True
 
 
+class UserUpdate(BaseModel):
+    """Payload for HR Admin updates to an existing user account."""
+
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    role: UserRole | None = None
+    is_active: bool | None = None
+
+
 class UserRead(BaseModel):
     """Public user account representation (never exposes password hash)."""
 

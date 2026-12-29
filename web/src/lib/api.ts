@@ -233,6 +233,36 @@ export const hrApi = {
       body: JSON.stringify({ username, password }),
     }),
   me: (token: string) => request<UserProfile>("/api/auth/me", {}, token),
+  users: (token: string) => request<UserProfile[]>("/api/auth/users", {}, token),
+  createUser: (
+    token: string,
+    payload: {
+      username: string;
+      password: string;
+      role: UserProfile["role"];
+      employee_id?: number | null;
+      is_active?: boolean;
+    },
+  ) =>
+    request<UserProfile>(
+      "/api/auth/users",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  updateUser: (
+    token: string,
+    id: number,
+    payload: {
+      password?: string;
+      role?: UserProfile["role"];
+      is_active?: boolean;
+    },
+  ) =>
+    request<UserProfile>(
+      `/api/auth/users/${id}`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+      token,
+    ),
   employees: (token: string) =>
     request<Employee[]>("/api/employees?limit=100", {}, token),
   departments: (token: string) =>

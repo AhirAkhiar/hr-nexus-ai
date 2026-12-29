@@ -11,6 +11,7 @@ from backend.database.schemas import (
     Token,
     UserCreate,
     UserRead,
+    UserUpdate,
 )
 from backend.services.audit_service import record_audit_log
 from backend.services.auth_service import (
@@ -153,6 +154,80 @@ def create_user(
         entity_type="user",
         entity_id=user.id,
         details=f"Created user '{user.username}' with role '{user.role}'",
+    )
+    return UserRead(
+        id=user.id,
+        employee_id=user.employee_id,
+        username=user.username,
+        role=user.role,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        employee=serialize_employee(user.employee) if user.employee else None,
+    )
+
+
+@router.get("/users", response_model=list[UserRead])
+def list_users(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.HR_ADMIN)),
+) -> list[UserRead]:
+    """List user accounts (HR Admin only, never exposes password hashes)."""
+    users = (
+        db.query(User)
+        .options(joinedload(User.employee).joinedload(Employee.department))
+        .order_by(User.id.asc())
+        .all()
+    )
+    return [
+        UserRead(
+            id=u.id,
+            employee_id=u.employee_id,
+            username=u.username,
+            role=u.role,
+            is_active=u.is_active,
+            created_at=u.created_at,
+            employee=serialize_employee(u.employee) if u.employee else None,
+        )
+        for u in users
+    ]
+
+
+@router.patch("/users/{user_id}", response_model=UserRead)
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.HR_ADMIN)),
+) -> UserRead:
+    """Update a user's password, role, or active status (HR Admin only)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+
+    changes: list[str] = []
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+        changes.append("password_reset")
+    if payload.role is not None:
+        user.role = payload.role.value
+        changes.append(f"role={payload.role.value}")
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+        changes.append(f"is_active={payload.is_active}")
+
+    db.commit()
+    db.refresh(user)
+
+    record_audit_log(
+        db,
+        user_id=current_user.id,
+        action="update_user",
+        entity_type="user",
+        entity_id=user.id,
+        details=f"Updated user '{user.username}': {', '.join(changes) or 'no changes'}",
     )
     return UserRead(
         id=user.id,

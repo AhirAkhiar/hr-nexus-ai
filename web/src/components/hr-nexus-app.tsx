@@ -289,6 +289,7 @@ export default function HRNexusApp() {
   // Data state
   const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [userAccounts, setUserAccounts] = useState<UserProfile[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
@@ -305,6 +306,7 @@ export default function HRNexusApp() {
   // Employee Create/Edit modal state
   const [empModalOpen, setEmpModalOpen] = useState(false);
   const [editingEmpId, setEditingEmpId] = useState<number | null>(null);
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [empForm, setEmpForm] = useState({
     employee_code: "",
     name: "",
@@ -315,6 +317,10 @@ export default function HRNexusApp() {
     designation: "",
     joining_date: "",
     status: "active",
+    create_login: true,
+    username: "",
+    password: "",
+    role: "employee" as UserProfile["role"],
   });
   const [empSaving, setEmpSaving] = useState(false);
   const [empError, setEmpError] = useState<string | null>(null);
@@ -423,6 +429,9 @@ export default function HRNexusApp() {
           tasks.push(hrApi.jobs(tok).then(setJobs));
           tasks.push(hrApi.applications(tok).then(setApplications));
         }
+        if (profile.role === "hr_admin") {
+          tasks.push(hrApi.users(tok).then(setUserAccounts));
+        }
         await Promise.allSettled(tasks);
       } catch (err) {
         if (err instanceof SessionExpiredError) {
@@ -501,8 +510,17 @@ export default function HRNexusApp() {
     ? attendance.find((a) => a.employee_id === user?.employee_id && a.date === todayIso)
     : undefined;
 
+  const userByEmployeeId = useMemo(() => {
+    const map = new Map<number, UserProfile>();
+    for (const acc of userAccounts) {
+      if (acc.employee_id != null) map.set(acc.employee_id, acc);
+    }
+    return map;
+  }, [userAccounts]);
+
   const openCreateEmployee = () => {
     setEditingEmpId(null);
+    setEditingUserId(null);
     setEmpError(null);
     setEmpForm({
       employee_code: "",
@@ -514,12 +532,18 @@ export default function HRNexusApp() {
       designation: "",
       joining_date: todayIso,
       status: "active",
+      create_login: true,
+      username: "",
+      password: "",
+      role: "employee",
     });
     setEmpModalOpen(true);
   };
 
   const openEditEmployee = (emp: Employee) => {
+    const existingAccount = userByEmployeeId.get(emp.id) ?? null;
     setEditingEmpId(emp.id);
+    setEditingUserId(existingAccount ? existingAccount.id : null);
     setEmpError(null);
     setEmpForm({
       employee_code: emp.employee_code,
@@ -531,6 +555,10 @@ export default function HRNexusApp() {
       designation: emp.designation ?? "",
       joining_date: emp.joining_date ?? "",
       status: emp.status ?? "active",
+      create_login: !existingAccount,
+      username: existingAccount?.username ?? "",
+      password: "",
+      role: existingAccount?.role ?? "employee",
     });
     setEmpModalOpen(true);
   };
@@ -539,6 +567,26 @@ export default function HRNexusApp() {
     e.preventDefault();
     if (!token || !user) return;
     setEmpError(null);
+
+    const wantsNewLogin =
+      (editingEmpId === null && empForm.create_login) ||
+      (editingEmpId !== null && editingUserId === null && empForm.create_login);
+
+    if (wantsNewLogin) {
+      if (empForm.username.trim().length < 3) {
+        setEmpError("Username must be at least 3 characters.");
+        return;
+      }
+      if (empForm.password.length < 8) {
+        setEmpError("Password must be at least 8 characters.");
+        return;
+      }
+    }
+    if (editingUserId !== null && empForm.password.length > 0 && empForm.password.length < 8) {
+      setEmpError("New password must be at least 8 characters.");
+      return;
+    }
+
     setEmpSaving(true);
     try {
       const shared = {
@@ -553,13 +601,55 @@ export default function HRNexusApp() {
       };
       if (editingEmpId !== null) {
         await hrApi.updateEmployee(token, editingEmpId, shared);
-        toast(`Updated ${shared.name}`);
+        if (editingUserId !== null) {
+          await hrApi.updateUser(token, editingUserId, {
+            role: empForm.role,
+            ...(empForm.password ? { password: empForm.password } : {}),
+          });
+          toast(
+            empForm.password
+              ? `Updated ${shared.name} & reset password`
+              : `Updated ${shared.name}`,
+          );
+        } else if (wantsNewLogin) {
+          await hrApi.createUser(token, {
+            username: empForm.username.trim(),
+            password: empForm.password,
+            role: empForm.role,
+            employee_id: editingEmpId,
+          });
+          toast(`Updated ${shared.name} & created login @${empForm.username.trim()}`);
+        } else {
+          toast(`Updated ${shared.name}`);
+        }
       } else {
-        await hrApi.createEmployee(token, {
+        const created = await hrApi.createEmployee(token, {
           employee_code: empForm.employee_code.trim(),
           ...shared,
         });
-        toast(`Added ${shared.name}`);
+        if (wantsNewLogin) {
+          try {
+            await hrApi.createUser(token, {
+              username: empForm.username.trim(),
+              password: empForm.password,
+              role: empForm.role,
+              employee_id: created.id,
+            });
+            toast(`Added ${shared.name} with login @${empForm.username.trim()}`);
+          } catch (userErr) {
+            await loadWorkspaceData(token, user);
+            setEditingEmpId(created.id);
+            setEditingUserId(null);
+            setEmpError(
+              `Employee created, but login failed: ${
+                userErr instanceof Error ? userErr.message : "unknown error"
+              }`,
+            );
+            return;
+          }
+        } else {
+          toast(`Added ${shared.name}`);
+        }
       }
       setEmpModalOpen(false);
       await loadWorkspaceData(token, user);
@@ -1186,51 +1276,73 @@ export default function HRNexusApp() {
                               <th className="border-b border-[var(--cb-line)] px-4 py-3">Designation</th>
                               <th className="border-b border-[var(--cb-line)] px-5 py-3">Status</th>
                               {user.role === "hr_admin" && (
-                                <th className="border-b border-[var(--cb-line)] px-5 py-3 text-right">
-                                  Actions
-                                </th>
+                                <>
+                                  <th className="border-b border-[var(--cb-line)] px-4 py-3">
+                                    Login
+                                  </th>
+                                  <th className="border-b border-[var(--cb-line)] px-5 py-3 text-right">
+                                    Actions
+                                  </th>
+                                </>
                               )}
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredEmployees.map((emp) => (
-                              <tr
-                                key={emp.id}
-                                className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
-                              >
-                                <td className="px-5 py-3 font-semibold">{emp.employee_code}</td>
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2.5">
-                                    <Avatar name={emp.name} size={28} />
-                                    <div>
-                                      <b className="block font-semibold">{emp.name}</b>
-                                      <small className="cb-faint text-xs">{emp.email}</small>
+                            {filteredEmployees.map((emp) => {
+                              const acc = userByEmployeeId.get(emp.id);
+                              return (
+                                <tr
+                                  key={emp.id}
+                                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                                >
+                                  <td className="px-5 py-3 font-semibold">{emp.employee_code}</td>
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-2.5">
+                                      <Avatar name={emp.name} size={28} />
+                                      <div>
+                                        <b className="block font-semibold">{emp.name}</b>
+                                        <small className="cb-faint text-xs">{emp.email}</small>
+                                      </div>
                                     </div>
-                                  </div>
-                                </td>
-                                <td className="cb-muted px-4 py-3">
-                                  {emp.department_name ?? "Unassigned"}
-                                </td>
-                                <td className="cb-muted px-4 py-3">{emp.designation ?? "-"}</td>
-                                <td className="px-5 py-3">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                                    <span className="h-2 w-2 rounded-full bg-[var(--cb-up)]" />
-                                    {emp.status}
-                                  </span>
-                                </td>
-                                {user.role === "hr_admin" && (
-                                  <td className="px-5 py-3 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => openEditEmployee(emp)}
-                                      className="cb-btn cb-btn-sm"
-                                    >
-                                      <Pencil size={13} /> Edit
-                                    </button>
                                   </td>
-                                )}
-                              </tr>
-                            ))}
+                                  <td className="cb-muted px-4 py-3">
+                                    {emp.department_name ?? "Unassigned"}
+                                  </td>
+                                  <td className="cb-muted px-4 py-3">{emp.designation ?? "-"}</td>
+                                  <td className="px-5 py-3">
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                                      <span className="h-2 w-2 rounded-full bg-[var(--cb-up)]" />
+                                      {emp.status}
+                                    </span>
+                                  </td>
+                                  {user.role === "hr_admin" && (
+                                    <>
+                                      <td className="px-4 py-3 text-xs">
+                                        {acc ? (
+                                          <span className="font-semibold">
+                                            @{acc.username}{" "}
+                                            <span className="cb-faint font-normal">
+                                              ({acc.role})
+                                            </span>
+                                          </span>
+                                        ) : (
+                                          <span className="cb-faint">No login</span>
+                                        )}
+                                      </td>
+                                      <td className="px-5 py-3 text-right">
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditEmployee(emp)}
+                                          className="cb-btn cb-btn-sm"
+                                        >
+                                          <Pencil size={13} /> Edit
+                                        </button>
+                                      </td>
+                                    </>
+                                  )}
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -2030,6 +2142,116 @@ export default function HRNexusApp() {
                       <option value="inactive">inactive</option>
                     </select>
                   </label>
+                </div>
+
+                {/* Login Account & Password Section */}
+                <div className="grid gap-3 border-t border-dashed border-[var(--cb-line-2)] pt-4">
+                  {editingUserId !== null ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[13px] font-semibold">Login credentials</h3>
+                          <p className="cb-faint text-xs">
+                            Username: <b>@{empForm.username}</b> · leave password blank to keep current.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="grid gap-1 text-xs font-semibold">
+                          <span className="cb-muted">New password (optional)</span>
+                          <input
+                            className="cb-input"
+                            type="password"
+                            minLength={8}
+                            placeholder="Min 8 characters"
+                            value={empForm.password}
+                            onChange={(e) =>
+                              setEmpForm((f) => ({ ...f, password: e.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs font-semibold">
+                          <span className="cb-muted">Role</span>
+                          <select
+                            className="cb-input"
+                            value={empForm.role}
+                            onChange={(e) =>
+                              setEmpForm((f) => ({
+                                ...f,
+                                role: e.target.value as UserProfile["role"],
+                              }))
+                            }
+                          >
+                            <option value="employee">employee</option>
+                            <option value="manager">manager</option>
+                            <option value="hr_admin">hr_admin</option>
+                          </select>
+                        </label>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={empForm.create_login}
+                          onChange={(e) =>
+                            setEmpForm((f) => ({ ...f, create_login: e.target.checked }))
+                          }
+                          className="h-4 w-4 accent-[var(--cb-primary)]"
+                        />
+                        <span>Create login account for this employee</span>
+                      </label>
+                      {empForm.create_login && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Username</span>
+                            <input
+                              className="cb-input"
+                              placeholder="alex_dev"
+                              minLength={3}
+                              value={empForm.username}
+                              onChange={(e) =>
+                                setEmpForm((f) => ({ ...f, username: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Password</span>
+                            <input
+                              className="cb-input"
+                              type="password"
+                              placeholder="Min 8 chars"
+                              minLength={8}
+                              value={empForm.password}
+                              onChange={(e) =>
+                                setEmpForm((f) => ({ ...f, password: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Role</span>
+                            <select
+                              className="cb-input"
+                              value={empForm.role}
+                              onChange={(e) =>
+                                setEmpForm((f) => ({
+                                  ...f,
+                                  role: e.target.value as UserProfile["role"],
+                                }))
+                              }
+                            >
+                              <option value="employee">employee</option>
+                              <option value="manager">manager</option>
+                              <option value="hr_admin">hr_admin</option>
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 {empError && (
