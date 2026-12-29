@@ -51,7 +51,7 @@ def _generate_gemini_completion(messages: list[dict[str, str]]) -> str:
     """Generate a response using the Google Gemini REST API."""
     settings = get_settings()
     api_key = settings.GEMINI_API_KEY.strip()
-    model = settings.GEMINI_MODEL.strip() or "gemini-2.5-flash"
+    model = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
     system_parts: list[str] = []
     contents: list[dict[str, object]] = []
     for msg in messages:
@@ -75,9 +75,10 @@ def _generate_gemini_completion(messages: list[dict[str, str]]) -> str:
             "parts": [{"text": "\n\n".join(system_parts)}]
         }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    headers = {"x-goog-api-key": api_key}
     try:
         with httpx.Client(timeout=45.0) as client:
-            resp = client.post(url, params={"key": api_key}, json=payload)
+            resp = client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()
         candidates = data.get("candidates") or []
