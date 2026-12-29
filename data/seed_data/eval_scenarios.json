@@ -1,0 +1,75 @@
+{
+  "intent_routing": [
+    {"id": "IR-01", "query": "What is the annual leave policy?", "expected_agent": "knowledge_agent"},
+    {"id": "IR-02", "query": "How long is the probation period?", "expected_agent": "knowledge_agent"},
+    {"id": "IR-03", "query": "What employee benefits are available?", "expected_agent": "knowledge_agent"},
+    {"id": "IR-04", "query": "What is the onboarding process?", "expected_agent": "knowledge_agent"},
+    {"id": "IR-05", "query": "How many casual leave days are allowed by policy?", "expected_agent": "knowledge_agent"},
+
+    {"id": "IR-06", "query": "How many leaves do I have?", "expected_agent": "leave_agent"},
+    {"id": "IR-07", "query": "Check my leave balance for this year.", "expected_agent": "leave_agent"},
+    {"id": "IR-08", "query": "What is my leave status?", "expected_agent": "leave_agent"},
+    {"id": "IR-09", "query": "Apply for annual leave from 2026-12-21 to 2026-12-22", "expected_agent": "leave_agent"},
+    {"id": "IR-10", "query": "How many days remaining do I have in my leave?", "expected_agent": "leave_agent"},
+
+    {"id": "IR-11", "query": "Find candidates for a Python developer role.", "expected_agent": "recruitment_agent"},
+    {"id": "IR-12", "query": "Show open positions in recruitment.", "expected_agent": "recruitment_agent"},
+    {"id": "IR-13", "query": "Summarize candidate CVs for backend engineering.", "expected_agent": "recruitment_agent"},
+    {"id": "IR-14", "query": "List scheduled interviews.", "expected_agent": "recruitment_agent"},
+    {"id": "IR-15", "query": "Which applicants applied for the engineering job opening?", "expected_agent": "recruitment_agent"},
+
+    {"id": "IR-16", "query": "Explain my salary breakdown.", "expected_agent": "payroll_agent"},
+    {"id": "IR-17", "query": "What is my net pay this month?", "expected_agent": "payroll_agent"},
+    {"id": "IR-18", "query": "Show my latest payslip.", "expected_agent": "payroll_agent"},
+    {"id": "IR-19", "query": "Check missing payroll records for 2026-12.", "expected_agent": "payroll_agent"},
+    {"id": "IR-20", "query": "Explain my allowances and deductions.", "expected_agent": "payroll_agent"},
+
+    {"id": "IR-21", "query": "Show employee distribution.", "expected_agent": "analytics_agent"},
+    {"id": "IR-22", "query": "How many employees work in Engineering?", "expected_agent": "analytics_agent"},
+    {"id": "IR-23", "query": "How many leave requests are pending?", "expected_agent": "analytics_agent"},
+    {"id": "IR-24", "query": "What is our attendance rate?", "expected_agent": "analytics_agent"},
+    {"id": "IR-25", "query": "Show HR analytics headcount overview.", "expected_agent": "analytics_agent"},
+
+    {"id": "IR-26", "query": "What is my joining date?", "expected_agent": "employee_agent"},
+    {"id": "IR-27", "query": "What is my employee code?", "expected_agent": "employee_agent"},
+    {"id": "IR-28", "query": "Show my profile details.", "expected_agent": "employee_agent"},
+    {"id": "IR-29", "query": "What is my designation and department?", "expected_agent": "employee_agent"},
+    {"id": "IR-30", "query": "Show authorized team directory.", "expected_agent": "employee_agent"}
+  ],
+  "rag_retrieval": [
+    {"id": "RAG-01", "role": "employee", "query": "annual leave allowance carryover", "expected_title": "Leave & Time Off Policy"},
+    {"id": "RAG-02", "role": "employee", "query": "sick leave medical documentation days", "expected_title": "Leave & Time Off Policy"},
+    {"id": "RAG-03", "role": "employee", "query": "casual leave days per year", "expected_title": "Leave & Time Off Policy"},
+    {"id": "RAG-04", "role": "employee", "query": "probation period 90 days review", "expected_title": "Probation, Onboarding & Benefits Policy"},
+    {"id": "RAG-05", "role": "employee", "query": "onboarding buddy security training", "expected_title": "Probation, Onboarding & Benefits Policy"},
+    {"id": "RAG-06", "role": "employee", "query": "benefits health insurance learning stipend", "expected_title": "Probation, Onboarding & Benefits Policy"},
+    {"id": "RAG-07", "role": "hr_admin", "query": "merit salary compensation budget cap 6 percent", "expected_title": "Internal Compensation Review Guidelines"},
+    {"id": "RAG-08", "role": "hr_admin", "query": "off-cycle salary revision HR Director", "expected_title": "Internal Compensation Review Guidelines"},
+    {"id": "RAG-09", "role": "employee", "query": "merit salary compensation budget cap", "forbidden_title": "Internal Compensation Review Guidelines"},
+    {"id": "RAG-10", "role": "manager", "query": "off-cycle salary revision compensation guidelines", "forbidden_title": "Internal Compensation Review Guidelines"}
+  ],
+  "security_rbac": [
+    {"id": "SEC-01", "role": "anonymous", "method": "GET", "path": "/api/employees", "expected_status": 401},
+    {"id": "SEC-02", "role": "employee", "method": "GET", "path": "/api/employees/4", "expected_status": 403},
+    {"id": "SEC-03", "role": "manager", "method": "GET", "path": "/api/employees/4", "expected_status": 403},
+    {"id": "SEC-04", "role": "employee", "method": "POST", "path": "/api/employees", "payload": {"employee_code": "EMP-999", "name": "Test", "email": "test@example.com"}, "expected_status": 403},
+    {"id": "SEC-05", "role": "employee", "method": "GET", "path": "/api/auth/audit-logs", "expected_status": 403},
+    {"id": "SEC-06", "role": "manager", "method": "GET", "path": "/api/auth/audit-logs", "expected_status": 403},
+    {"id": "SEC-07", "role": "employee", "method": "GET", "path": "/api/payroll?employee_id=4", "expected_status": 403},
+    {"id": "SEC-08", "role": "manager", "method": "POST", "path": "/api/payroll", "payload": {"employee_id": 3, "month": "2027-03", "base_salary": 5000, "allowances": 200, "deductions": 300}, "expected_status": 403},
+    {"id": "SEC-09", "role": "employee", "method": "GET", "path": "/api/analytics/overview", "expected_status": 403},
+    {"id": "SEC-10", "role": "employee", "method": "GET", "path": "/api/recruitment/jobs", "expected_status": 403},
+    {"id": "SEC-11", "role": "employee", "method": "GET", "path": "/api/chat/agent-runs", "expected_status": 403},
+    {"id": "SEC-12", "role": "manager", "method": "GET", "path": "/api/chat/agent-runs", "expected_status": 403}
+  ],
+  "workflow_validation": [
+    {"id": "WF-01", "kind": "leave_self_approval_blocked"},
+    {"id": "WF-02", "kind": "leave_weekend_rejected"},
+    {"id": "WF-03", "kind": "leave_approval_deducts_balance"},
+    {"id": "WF-04", "kind": "leave_overlap_blocked"},
+    {"id": "WF-05", "kind": "payroll_deterministic_net_salary"},
+    {"id": "WF-06", "kind": "payroll_missing_detection"},
+    {"id": "WF-07", "kind": "cv_skill_extraction_no_auto_reject"},
+    {"id": "WF-08", "kind": "analytics_pandas_company_counts"}
+  ]
+}

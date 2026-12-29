@@ -1,0 +1,11 @@
+Demo Candidate A
+Email: candidate.a@example.com
+Phone: +1-555-0201
+
+Experience:
+- 4 years building REST APIs with Python, FastAPI, PostgreSQL, and SQLAlchemy.
+- Built automated unit and integration tests using Pytest and Docker.
+- Experience with RAG pipelines using ChromaDB and LangChain.
+
+Education:
+B.S. in Computer Science

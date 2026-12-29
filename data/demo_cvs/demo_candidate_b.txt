@@ -1,0 +1,10 @@
+Demo Candidate B
+Email: candidate.b@example.com
+Phone: +1-555-0202
+
+Experience:
+- 3 years in People Operations, HRIS administration, payroll coordination, and recruitment workflows.
+- Proficient in Excel, SQL reporting, and Pandas analytics.
+
+Education:
+B.A. in Human Resources Management
