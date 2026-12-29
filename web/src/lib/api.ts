@@ -263,6 +263,15 @@ export const hrApi = {
       { method: "PATCH", body: JSON.stringify(payload) },
       token,
     ),
+  changePassword: (
+    token: string,
+    payload: { current_password: string; new_password: string },
+  ) =>
+    request<{ status: string }>(
+      "/api/auth/change-password",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
   employees: (token: string) =>
     request<Employee[]>("/api/employees?limit=100", {}, token),
   departments: (token: string) =>
@@ -337,8 +346,48 @@ export const hrApi = {
     request<AttendanceRecord>("/api/attendance/check-out", { method: "POST" }, token),
   jobs: (token: string) =>
     request<Job[]>("/api/recruitment/jobs", {}, token),
+  createJob: (
+    token: string,
+    payload: {
+      title: string;
+      department_id?: number | null;
+      hiring_manager_id?: number | null;
+      description?: string | null;
+      requirements?: string | null;
+      status?: string;
+    },
+  ) =>
+    request<Job>(
+      "/api/recruitment/jobs",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
   applications: (token: string) =>
     request<Application[]>("/api/recruitment/applications?limit=100", {}, token),
+  uploadCv: (
+    token: string,
+    payload: {
+      file: File;
+      job_id: number;
+      candidate_name: string;
+      candidate_email: string;
+      candidate_phone?: string;
+    },
+  ) => {
+    const formData = new FormData();
+    formData.append("file", payload.file);
+    formData.append("job_id", String(payload.job_id));
+    formData.append("candidate_name", payload.candidate_name);
+    formData.append("candidate_email", payload.candidate_email);
+    if (payload.candidate_phone) {
+      formData.append("candidate_phone", payload.candidate_phone);
+    }
+    return request<Application>(
+      "/api/recruitment/applications/upload-cv",
+      { method: "POST", body: formData },
+      token,
+    );
+  },
   updateApplicationStatus: (
     token: string,
     id: number,
@@ -352,6 +401,22 @@ export const hrApi = {
     ),
   payroll: (token: string) =>
     request<PayrollRecord[]>("/api/payroll?limit=100", {}, token),
+  createPayroll: (
+    token: string,
+    payload: {
+      employee_id: number;
+      month: string;
+      base_salary: number;
+      allowances: number;
+      deductions: number;
+      notes?: string | null;
+    },
+  ) =>
+    request<PayrollRecord>(
+      "/api/payroll",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
   documents: (token: string) =>
     request<HRDocument[]>("/api/documents?limit=100", {}, token),
   uploadDocument: (

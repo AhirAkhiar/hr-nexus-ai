@@ -8,6 +8,7 @@ from backend.database.models import AuditLog, Employee, User, UserRole
 from backend.database.schemas import (
     AuditLogRead,
     LoginRequest,
+    PasswordChangeRequest,
     Token,
     UserCreate,
     UserRead,
@@ -19,6 +20,7 @@ from backend.services.auth_service import (
     create_access_token,
     get_current_active_user,
     hash_password,
+    verify_password,
 )
 from backend.services.employee_service import serialize_employee
 
@@ -238,6 +240,36 @@ def update_user(
         created_at=user.created_at,
         employee=serialize_employee(user.employee) if user.employee else None,
     )
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK)
+def change_own_password(
+    payload: PasswordChangeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> dict[str, str]:
+    """Allow the authenticated user to change their own password."""
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    record_audit_log(
+        db,
+        user_id=current_user.id,
+        action="change_password",
+        entity_type="user",
+        entity_id=current_user.id,
+        details=f"User '{current_user.username}' changed their own password",
+    )
+    return {"status": "password_updated"}
 
 
 @router.get("/audit-logs", response_model=list[AuditLogRead])

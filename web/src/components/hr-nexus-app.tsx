@@ -335,6 +335,47 @@ export default function HRNexusApp() {
   const [docError, setDocError] = useState<string | null>(null);
   const [docInputKey, setDocInputKey] = useState(0);
 
+  // Recruitment Job & CV Upload state
+  const [jobForm, setJobForm] = useState({
+    title: "",
+    department_id: "",
+    requirements: "",
+    description: "",
+  });
+  const [jobSaving, setJobSaving] = useState(false);
+  const [jobError, setJobError] = useState<string | null>(null);
+  const [cvForm, setCvForm] = useState({
+    job_id: "",
+    candidate_name: "",
+    candidate_email: "",
+    candidate_phone: "",
+  });
+  const [cvFile, setCvFile] = useState<File | null>(null);
+  const [cvInputKey, setCvInputKey] = useState(0);
+  const [cvUploading, setCvUploading] = useState(false);
+  const [cvError, setCvError] = useState<string | null>(null);
+
+  // Payroll Create state
+  const [payForm, setPayForm] = useState({
+    employee_id: "",
+    month: "",
+    base_salary: "",
+    allowances: "0",
+    deductions: "0",
+    notes: "",
+  });
+  const [paySaving, setPaySaving] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  // Self-service Change Password state
+  const [pwForm, setPwForm] = useState({
+    current_password: "",
+    new_password: "",
+    confirm_password: "",
+  });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+
   // Leave form
   const [leaveForm, setLeaveForm] = useState({
     leave_type_id: 1,
@@ -691,6 +732,131 @@ export default function HRNexusApp() {
       setDocError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setDocUploading(false);
+    }
+  };
+
+  const handleCreateJob = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !user) return;
+    setJobError(null);
+    setJobSaving(true);
+    try {
+      const created = await hrApi.createJob(token, {
+        title: jobForm.title.trim(),
+        department_id: jobForm.department_id ? Number(jobForm.department_id) : null,
+        requirements: jobForm.requirements.trim() || null,
+        description: jobForm.description.trim() || null,
+        status: "open",
+      });
+      toast(`Opened job "${created.title}"`);
+      setJobForm({ title: "", department_id: "", requirements: "", description: "" });
+      setCvForm((f) => ({ ...f, job_id: f.job_id || String(created.id) }));
+      await loadWorkspaceData(token, user);
+    } catch (err) {
+      setJobError(err instanceof Error ? err.message : "Failed to create job");
+    } finally {
+      setJobSaving(false);
+    }
+  };
+
+  const handleUploadCv = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !user) return;
+    if (!cvFile) {
+      setCvError("Please attach a CV file (PDF, DOCX, TXT, or MD).");
+      return;
+    }
+    const targetJobId = Number(cvForm.job_id || jobs[0]?.id || 0);
+    if (!targetJobId) {
+      setCvError("Please select or create a job requisition first.");
+      return;
+    }
+    setCvError(null);
+    setCvUploading(true);
+    try {
+      const app = await hrApi.uploadCv(token, {
+        file: cvFile,
+        job_id: targetJobId,
+        candidate_name: cvForm.candidate_name.trim(),
+        candidate_email: cvForm.candidate_email.trim(),
+        candidate_phone: cvForm.candidate_phone.trim() || undefined,
+      });
+      toast(`Screened ${app.candidate_name}`);
+      setCvForm({
+        job_id: String(targetJobId),
+        candidate_name: "",
+        candidate_email: "",
+        candidate_phone: "",
+      });
+      setCvFile(null);
+      setCvInputKey((k) => k + 1);
+      await loadWorkspaceData(token, user);
+    } catch (err) {
+      setCvError(err instanceof Error ? err.message : "CV upload failed");
+    } finally {
+      setCvUploading(false);
+    }
+  };
+
+  const handleCreatePayroll = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !user) return;
+    setPayError(null);
+    const empId = Number(payForm.employee_id || employees[0]?.id || 0);
+    if (!empId) {
+      setPayError("Please select an employee.");
+      return;
+    }
+    setPaySaving(true);
+    try {
+      const rec = await hrApi.createPayroll(token, {
+        employee_id: empId,
+        month: payForm.month.trim(),
+        base_salary: Number(payForm.base_salary),
+        allowances: Number(payForm.allowances || 0),
+        deductions: Number(payForm.deductions || 0),
+        notes: payForm.notes.trim() || null,
+      });
+      toast(`Added payroll for ${rec.employee_name} (${rec.month})`);
+      setPayForm((f) => ({
+        ...f,
+        base_salary: "",
+        allowances: "0",
+        deductions: "0",
+        notes: "",
+      }));
+      await loadWorkspaceData(token, user);
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Failed to save payroll");
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setPwError(null);
+    if (pwForm.new_password.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (pwForm.new_password !== pwForm.confirm_password) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+    setPwSaving(true);
+    try {
+      await hrApi.changePassword(token, {
+        current_password: pwForm.current_password,
+        new_password: pwForm.new_password,
+      });
+      setPwForm({ current_password: "", new_password: "", confirm_password: "" });
+      toast("Password updated successfully");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Failed to update password");
+    } finally {
+      setPwSaving(false);
     }
   };
 
@@ -1569,6 +1735,134 @@ export default function HRNexusApp() {
                 {/* RECRUITMENT */}
                 {view === "recruitment" && (
                   <div className="grid gap-4">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <form onSubmit={handleCreateJob} className="cb-pane grid gap-3 p-5">
+                        <div>
+                          <h2 className="text-[15px] font-semibold">Open new job requisition</h2>
+                          <p className="cb-faint text-xs">Create a position for CV screening.</p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Job title</span>
+                            <input
+                              className="cb-input"
+                              placeholder="Senior Backend Engineer"
+                              value={jobForm.title}
+                              onChange={(e) =>
+                                setJobForm((f) => ({ ...f, title: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Department</span>
+                            <select
+                              className="cb-input"
+                              value={jobForm.department_id}
+                              onChange={(e) =>
+                                setJobForm((f) => ({ ...f, department_id: e.target.value }))
+                              }
+                            >
+                              <option value="">General</option>
+                              {departments.map((d) => (
+                                <option key={d.id} value={String(d.id)}>
+                                  {d.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold sm:col-span-2">
+                            <span className="cb-muted">Requirements</span>
+                            <input
+                              className="cb-input"
+                              placeholder="Python, FastAPI, PostgreSQL"
+                              value={jobForm.requirements}
+                              onChange={(e) =>
+                                setJobForm((f) => ({ ...f, requirements: e.target.value }))
+                              }
+                            />
+                          </label>
+                        </div>
+                        {jobError && (
+                          <p className="text-xs font-semibold text-[var(--cb-down)]">{jobError}</p>
+                        )}
+                        <div className="flex justify-end">
+                          <button type="submit" disabled={jobSaving} className="cb-btn cb-btn-ink cb-btn-sm">
+                            <Plus size={14} /> {jobSaving ? "Creating..." : "Create job"}
+                          </button>
+                        </div>
+                      </form>
+
+                      <form onSubmit={handleUploadCv} className="cb-pane grid gap-3 p-5">
+                        <div>
+                          <h2 className="text-[15px] font-semibold">Upload candidate CV</h2>
+                          <p className="cb-faint text-xs">Auto-extracts skills & summary for review.</p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Job position</span>
+                            <select
+                              className="cb-input"
+                              value={cvForm.job_id || (jobs[0] ? String(jobs[0].id) : "")}
+                              onChange={(e) =>
+                                setCvForm((f) => ({ ...f, job_id: e.target.value }))
+                              }
+                            >
+                              {jobs.map((j) => (
+                                <option key={j.id} value={String(j.id)}>
+                                  {j.title}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Candidate name</span>
+                            <input
+                              className="cb-input"
+                              placeholder="Maya Lin"
+                              value={cvForm.candidate_name}
+                              onChange={(e) =>
+                                setCvForm((f) => ({ ...f, candidate_name: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Email</span>
+                            <input
+                              className="cb-input"
+                              type="email"
+                              placeholder="maya@example.com"
+                              value={cvForm.candidate_email}
+                              onChange={(e) =>
+                                setCvForm((f) => ({ ...f, candidate_email: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">CV file</span>
+                            <input
+                              key={cvInputKey}
+                              type="file"
+                              accept=".pdf,.docx,.txt,.md"
+                              onChange={(e) => setCvFile(e.target.files?.[0] ?? null)}
+                              className="cb-input py-2 text-xs file:mr-2 file:rounded-full file:border-0 file:bg-[var(--cb-well)] file:px-3 file:py-1 file:text-xs file:font-semibold"
+                              required
+                            />
+                          </label>
+                        </div>
+                        {cvError && (
+                          <p className="text-xs font-semibold text-[var(--cb-down)]">{cvError}</p>
+                        )}
+                        <div className="flex justify-end">
+                          <button type="submit" disabled={cvUploading} className="cb-btn cb-btn-ink cb-btn-sm">
+                            <Upload size={14} /> {cvUploading ? "Screening..." : "Upload CV"}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+
                     <div className="grid gap-4 md:grid-cols-2">
                       {jobs.map((j) => (
                         <div key={j.id} className="cb-pane p-5">
@@ -1648,43 +1942,139 @@ export default function HRNexusApp() {
 
                 {/* PAYROLL */}
                 {view === "payroll" && (
-                  <div className="cb-pane overflow-hidden">
-                    <div className="cb-scroll overflow-x-auto">
-                      <table className="w-full border-collapse text-[13.5px]">
-                        <thead>
-                          <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                            <th className="border-b border-[var(--cb-line)] px-5 py-3">Employee</th>
-                            <th className="border-b border-[var(--cb-line)] px-4 py-3">Month</th>
-                            <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Base</th>
-                            <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Allowances</th>
-                            <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Deductions</th>
-                            <th className="border-b border-[var(--cb-line)] px-5 py-3 text-right">Net Salary</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {payroll.map((p) => (
-                            <tr
-                              key={p.id}
-                              className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                  <div className="grid gap-4">
+                    {user.role === "hr_admin" && (
+                      <form onSubmit={handleCreatePayroll} className="cb-pane grid gap-3 p-5">
+                        <div>
+                          <h2 className="text-[15px] font-semibold">Add payroll record</h2>
+                          <p className="cb-faint text-xs">
+                            Net salary is calculated deterministically by the backend.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Employee</span>
+                            <select
+                              className="cb-input"
+                              value={
+                                payForm.employee_id ||
+                                (employees[0] ? String(employees[0].id) : "")
+                              }
+                              onChange={(e) =>
+                                setPayForm((f) => ({ ...f, employee_id: e.target.value }))
+                              }
                             >
-                              <td className="px-5 py-3 font-semibold">
-                                {p.employee_name} ({p.employee_code})
-                              </td>
-                              <td className="cb-muted px-4 py-3">{p.month}</td>
-                              <td className="px-4 py-3 text-right">{money2(p.base_salary)}</td>
-                              <td className="px-4 py-3 text-right text-[var(--cb-up)]">
-                                +{money2(p.allowances)}
-                              </td>
-                              <td className="px-4 py-3 text-right text-[var(--cb-down)]">
-                                -{money2(p.deductions)}
-                              </td>
-                              <td className="px-5 py-3 text-right font-bold">
-                                {money2(p.net_salary)}
-                              </td>
+                              {employees.map((emp) => (
+                                <option key={emp.id} value={String(emp.id)}>
+                                  {emp.name} ({emp.employee_code})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Month (YYYY-MM)</span>
+                            <input
+                              className="cb-input"
+                              placeholder={todayIso ? todayIso.slice(0, 7) : "2026-12"}
+                              pattern="\d{4}-\d{2}"
+                              value={payForm.month}
+                              onChange={(e) =>
+                                setPayForm((f) => ({ ...f, month: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Base salary</span>
+                            <input
+                              className="cb-input"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="5000"
+                              value={payForm.base_salary}
+                              onChange={(e) =>
+                                setPayForm((f) => ({ ...f, base_salary: e.target.value }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Allowances</span>
+                            <input
+                              className="cb-input"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={payForm.allowances}
+                              onChange={(e) =>
+                                setPayForm((f) => ({ ...f, allowances: e.target.value }))
+                              }
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Deductions</span>
+                            <input
+                              className="cb-input"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={payForm.deductions}
+                              onChange={(e) =>
+                                setPayForm((f) => ({ ...f, deductions: e.target.value }))
+                              }
+                            />
+                          </label>
+                        </div>
+                        {payError && (
+                          <p className="text-xs font-semibold text-[var(--cb-down)]">{payError}</p>
+                        )}
+                        <div className="flex justify-end">
+                          <button type="submit" disabled={paySaving} className="cb-btn cb-btn-ink cb-btn-sm">
+                            <Plus size={14} /> {paySaving ? "Saving..." : "Save payroll"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <div className="cb-pane overflow-hidden">
+                      <div className="cb-scroll overflow-x-auto">
+                        <table className="w-full border-collapse text-[13.5px]">
+                          <thead>
+                            <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                              <th className="border-b border-[var(--cb-line)] px-5 py-3">Employee</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3">Month</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Base</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Allowances</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3 text-right">Deductions</th>
+                              <th className="border-b border-[var(--cb-line)] px-5 py-3 text-right">Net Salary</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {payroll.map((p) => (
+                              <tr
+                                key={p.id}
+                                className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                              >
+                                <td className="px-5 py-3 font-semibold">
+                                  {p.employee_name} ({p.employee_code})
+                                </td>
+                                <td className="cb-muted px-4 py-3">{p.month}</td>
+                                <td className="px-4 py-3 text-right">{money2(p.base_salary)}</td>
+                                <td className="px-4 py-3 text-right text-[var(--cb-up)]">
+                                  +{money2(p.allowances)}
+                                </td>
+                                <td className="px-4 py-3 text-right text-[var(--cb-down)]">
+                                  -{money2(p.deductions)}
+                                </td>
+                                <td className="px-5 py-3 text-right font-bold">
+                                  {money2(p.net_salary)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1961,6 +2351,63 @@ export default function HRNexusApp() {
                         </div>
                       </div>
                     </div>
+                    <form onSubmit={handleChangePassword} className="cb-pane grid gap-4 p-6">
+                      <div>
+                        <h2 className="text-[17px] font-semibold">Change password</h2>
+                        <p className="cb-faint text-xs">
+                          Update your own sign-in password (minimum 8 characters).
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <label className="grid gap-1 text-xs font-semibold">
+                          <span className="cb-muted">Current password</span>
+                          <input
+                            className="cb-input"
+                            type="password"
+                            value={pwForm.current_password}
+                            onChange={(e) =>
+                              setPwForm((f) => ({ ...f, current_password: e.target.value }))
+                            }
+                            required
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs font-semibold">
+                          <span className="cb-muted">New password</span>
+                          <input
+                            className="cb-input"
+                            type="password"
+                            minLength={8}
+                            value={pwForm.new_password}
+                            onChange={(e) =>
+                              setPwForm((f) => ({ ...f, new_password: e.target.value }))
+                            }
+                            required
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs font-semibold">
+                          <span className="cb-muted">Confirm new password</span>
+                          <input
+                            className="cb-input"
+                            type="password"
+                            minLength={8}
+                            value={pwForm.confirm_password}
+                            onChange={(e) =>
+                              setPwForm((f) => ({ ...f, confirm_password: e.target.value }))
+                            }
+                            required
+                          />
+                        </label>
+                      </div>
+                      {pwError && (
+                        <p className="text-xs font-semibold text-[var(--cb-down)]">{pwError}</p>
+                      )}
+                      <div className="flex justify-end">
+                        <button type="submit" disabled={pwSaving} className="cb-btn cb-btn-ink cb-btn-sm">
+                          {pwSaving ? "Updating..." : "Update password"}
+                        </button>
+                      </div>
+                    </form>
+
                     <div className="cb-pane flex items-center justify-between p-6">
                       <div>
                         <b className="font-semibold">Signed in as {displayName}</b>

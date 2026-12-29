@@ -101,6 +101,20 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class PasswordChangeRequest(BaseModel):
+    """Payload for an authenticated user to change their own password."""
+
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordChangeRequest(BaseModel):
+    """Payload for an authenticated user to change their own password."""
+
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
 class UserRead(BaseModel):
     """Public user account representation (never exposes password hash)."""
 

@@ -42,3 +42,84 @@ def test_login_rejects_invalid_password(client: TestClient) -> None:
 def test_protected_route_requires_token(client: TestClient) -> None:
     response = client.get("/api/employees")
     assert response.status_code == 401
+
+
+def test_list_users_rbac(client: TestClient) -> None:
+    admin_headers = login_headers(client, "admin", "AdminPass123!")
+    resp = client.get("/api/auth/users", headers=admin_headers)
+    assert resp.status_code == 200
+    users = resp.json()
+    assert len(users) >= 3
+    assert all("password_hash" not in u for u in users)
+
+    report_headers = login_headers(client, "report", "ReportPass123!")
+    assert client.get("/api/auth/users", headers=report_headers).status_code == 403
+
+
+def test_admin_reset_user_password_and_rbac(client: TestClient) -> None:
+    admin_headers = login_headers(client, "admin", "AdminPass123!")
+    report_headers = login_headers(client, "report", "ReportPass123!")
+
+    users = client.get("/api/auth/users", headers=admin_headers).json()
+    report_user = next(u for u in users if u["username"] == "report")
+
+    # Non-admin denied
+    denied = client.patch(
+        f"/api/auth/users/{report_user['id']}",
+        headers=report_headers,
+        json={"password": "NewPassword123!"},
+    )
+    assert denied.status_code == 403
+
+    # HR Admin resets password
+    updated = client.patch(
+        f"/api/auth/users/{report_user['id']}",
+        headers=admin_headers,
+        json={"password": "NewPassword123!"},
+    )
+    assert updated.status_code == 200
+
+    # Old password fails, new password succeeds
+    old_login = client.post(
+        "/api/auth/login",
+        json={"username": "report", "password": "ReportPass123!"},
+    )
+    assert old_login.status_code == 401
+    new_login = client.post(
+        "/api/auth/login",
+        json={"username": "report", "password": "NewPassword123!"},
+    )
+    assert new_login.status_code == 200
+
+
+def test_self_service_change_password(client: TestClient) -> None:
+    report_headers = login_headers(client, "report", "ReportPass123!")
+
+    wrong = client.post(
+        "/api/auth/change-password",
+        headers=report_headers,
+        json={"current_password": "WrongPassword!", "new_password": "UpdatedPass99!"},
+    )
+    assert wrong.status_code == 400
+
+    same = client.post(
+        "/api/auth/change-password",
+        headers=report_headers,
+        json={"current_password": "ReportPass123!", "new_password": "ReportPass123!"},
+    )
+    assert same.status_code == 400
+
+    ok = client.post(
+        "/api/auth/change-password",
+        headers=report_headers,
+        json={"current_password": "ReportPass123!", "new_password": "UpdatedPass99!"},
+    )
+    assert ok.status_code == 200
+
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "report", "password": "UpdatedPass99!"},
+        ).status_code
+        == 200
+    )
