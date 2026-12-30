@@ -1,66 +1,120 @@
 # HR Nexus AI
 
-An agentic AI-powered Human Resource Management Platform featuring role-based access control, Supabase (PostgreSQL) persistence, structured HR workflows, RAG-based HR knowledge retrieval, and LangGraph multi-agent orchestration.
+An agentic AI-powered Human Resource Management Platform built with **FastAPI**, **Next.js (Corbel UI)**, **Supabase (PostgreSQL)**, **ChromaDB RAG**, and **LangGraph** multi-agent orchestration — with strict backend RBAC, Argon2 auth, and audit logging.
 
-## Implemented Features
+---
 
-### Core Platform & Supabase (PostgreSQL)
-- **FastAPI Backend** (`backend/main.py`) with 10 REST routers (`/health`, `/api/auth`, `/api/employees`, `/api/departments`, `/api/documents`, `/api/chat`, `/api/leave`, `/api/recruitment`, `/api/payroll`, `/api/analytics`, `/api/attendance`, `/api/notifications`).
-- **Database (`backend/database/`)**: 19 SQLAlchemy 2.0 ORM models migrated to **Supabase PostgreSQL 17** (`scripts/supabase_schema.sql`) with Row Level Security (RLS) enabled on all tables and covering foreign-key indexes. Supports automatic `postgres://` / `postgresql://` → `postgresql+psycopg2://` URL normalization and local SQLite fallback.
-- **Security & RBAC**: Argon2 password hashing (`argon2-cffi`), HS256 JWT authentication, backend-enforced RBAC (`employee`, `manager`, `hr_admin`), `audit_logs`, `with_for_update()` row locking on leave approvals, upload size limits (`10 MB`), and `<policy_context>` / `<cv_content>` / `<verified_tool_output>` untrusted-data framing.
+## Highlights
 
-### HR Modules & Streamlit UI (`frontend/`)
-- **Employee Portal & HR Dashboard**: Self-service profile, authorized HR policies, employee directory with pagination, **Create & Edit Employee forms** (including `manager_id` assignment), HR policy upload/deletion with disk cleanup, and Audit Logs.
-- **Attendance**: Daily check-in/check-out (`present` / `remote`) with duplicate-entry protection and RBAC-scoped history.
-- **Leave Management & Notifications**: Working-day validation, overlap prevention, zero self-approval, atomic balance deduction, manager/HR approval queue, and in-app notification badge/triggers on submit/approve/reject.
-- **Recruitment & CV Screening**: Job requisitions, PDF/DOCX/TXT/MD CV parsing, skill extraction, advisory screening summaries (never auto-rejects), human review status updates, and interview scheduling.
-- **Payroll & Analytics**: Deterministic Python net-salary calculation, missing-payroll auditing (`hr_admin`), Pandas HR aggregations, and Plotly visualizations.
-- **Session Handling**: Automatic Streamlit redirect to login on `401` JWT expiry (`SessionExpiredError`).
+- **Modern Next.js Frontend (`web/`)** — Corbel-inspired glassmorphic workspace built with Next.js 16, React, TypeScript, Tailwind CSS v4, `motion`, and `lucide-react`. Includes **Light / Dark mode** and **4 switchable color palettes** (`Mono`, `Pastel`, `Ocean`, `Sage`) persisted in `localStorage`.
+- **FastAPI Backend (`backend/`)** — 10 REST routers backed by **Supabase PostgreSQL 17** (with Row Level Security and covering FK indexes) and automatic SQLite fallback for offline development.
+- **Role-Based Access Control & Audit Logging** — Argon2 password hashing (`argon2-cffi`), HS256 JWT auth, enforced roles (`employee`, `manager`, `hr_admin`), HR-admin login credential provisioning & password reset, self-service password change, and full `audit_logs` tracking.
+- **Cloud or Local AI** — Plug in **Google Gemini** (default `gemini-3.5-flash-lite`), any **OpenAI-compatible API** (OpenAI, Groq, OpenRouter), or **local Ollama** (`qwen2.5:3b`). Gracefully falls back to authorized policy excerpts when no LLM is configured.
+- **LangGraph Multi-Agent Orchestration & RAG** — Compiled `StateGraph` supervisor routing across 6 specialist agents (`knowledge_agent`, `leave_agent`, `recruitment_agent`, `payroll_agent`, `analytics_agent`, `employee_agent`) over ChromaDB with ONNX `all-MiniLM-L6-v2` embeddings and document-level access filtering.
+- **Legacy Streamlit UI (`frontend/`)** — Preserved alongside `web/` for convenience.
 
-### LangGraph Multi-Agent AI & RAG
-- **Compiled LangGraph `StateGraph` Supervisor** (`backend/agents/supervisor.py`) routing across all 6 specialists (`knowledge_agent`, `leave_agent`, `recruitment_agent`, `payroll_agent`, `analytics_agent`, `employee_agent`) with `AgentRun` telemetry (`/api/chat/agent-runs`).
-- **LLM-Assisted Routing & Verified Synthesis**: Deterministic keyword fast-path with Ollama-assisted classification for ambiguous queries (strict allowlist + safe fallback) and optional Ollama phrasing over `<verified_tool_output>` facts that preserves `Access denied` responses verbatim.
-- **ChromaDB RAG Pipeline** (`backend/rag/`): `pymupdf`/`python-docx`/TXT extraction, `RecursiveCharacterTextSplitter` chunking, ONNX `all-MiniLM-L6-v2` embeddings, and document-level access filtering (`all_employees`, `managers_and_hr`, `hr_only`).
+---
 
-## Quick Start (Local Development)
+## Architecture
 
-1. Activate the virtual environment and copy `.env.example` to `.env`:
-   ```powershell
-   .\.venv\Scripts\Activate.ps1
-   Copy-Item .env.example .env
-   ```
-2. Configure `DATABASE_URL` in `.env` with your **Supabase Session Pooler URI** (with `?sslmode=require`), or leave the SQLite fallback for offline development.
-3. Run `scripts/supabase_schema.sql` in **Supabase Dashboard → SQL Editor** (if using a fresh Supabase project), then seed fictional demo data:
-   ```powershell
-   python scripts/seed_database.py
-   ```
-4. *(Optional for live LLM answers)* Start Ollama locally and pull the model:
-   ```powershell
-   ollama pull qwen2.5:3b
-   ```
-5. Start the FastAPI backend and Streamlit frontend in two terminals:
-   ```powershell
-   uvicorn backend.main:app --reload
-   streamlit run frontend/app.py
-   ```
-6. Run tests and the 60-scenario evaluation benchmark:
-   ```powershell
-   pytest -v
-   python scripts/run_evaluation.py              # deterministic offline mode
-   python scripts/run_evaluation.py --semantic   # real ONNX all-MiniLM-L6-v2 embeddings
-   ```
-7. *(Optional)* Run with Docker Compose (requires Docker Desktop):
-   ```powershell
-   docker compose up --build
-   ```
+```text
+Nova/
+├── backend/
+│   ├── agents/        # LangGraph supervisor + 6 specialist HR agents
+│   ├── api/           # FastAPI routers (auth, employees, leave, attendance, recruitment, payroll, analytics, documents, notifications, chat)
+│   ├── core/          # Settings, RBAC permissions, security utilities
+│   ├── database/      # SQLAlchemy 2.0 ORM models (19 tables), Pydantic schemas, connection
+│   ├── rag/           # PDF/DOCX/TXT/MD ingestion, chunking, ChromaDB vector store
+│   ├── services/      # Business logic + Gemini / OpenAI-compatible / Ollama LLM service
+│   └── main.py        # FastAPI entrypoint & CORS config
+├── web/               # Next.js 16 + TypeScript + Tailwind v4 frontend (Corbel UI)
+│   └── src/
+│       ├── app/       # App Router layout, styles, page
+│       ├── components/# hr-nexus-app.tsx & ui/corbel-styles.ts
+│       └── lib/       # Typed FastAPI client (api.ts)
+├── frontend/          # Streamlit frontend (optional legacy UI)
+├── scripts/           # supabase_schema.sql, seed_database.py, run_evaluation.py
+├── tests/             # Pytest suite (10 test modules, 35 tests)
+├── .env.example       # Safe environment variable template
+└── pyproject.toml     # Python tooling (ruff, mypy, pytest)
+```
 
-## Verified Results
+---
 
-- **Pytest suite:** **32 passed** across 10 test modules (`test_auth`, `test_permissions`, `test_rag`, `test_chat`, `test_leave`, `test_recruitment`, `test_payroll_analytics`, `test_langgraph_eval`, `test_phase2_features`, `test_phase3_ai`).
-- **60-scenario evaluation benchmark (`data/seed_data/eval_report_semantic.json`):**
-  - `overall_pass_rate`: `1.0` (**60/60**) with real ONNX `all-MiniLM-L6-v2` embeddings
-  - `intent_routing_accuracy`: `1.0` · `rag_recall_at_5`: `1.0` · `rag_mrr`: `1.0`
-  - `rag_access_block_rate`: `1.0` · `security_block_rate`: `1.0` · `workflow_pass_rate`: `1.0`
+## Features
+
+| Module | Capabilities |
+| :--- | :--- |
+| **Dashboard** | Animated KPI tiles, attendance gauge, department distribution bars, channel-aware role scope |
+| **People** | Searchable directory, **Add / Edit employee modal**, **Create login account / reset password / change role** (`hr_admin`), **Export CSV** |
+| **Leave** | Balances, apply for leave (working-day & overlap validation), no self-approval, atomic balance deduction (`with_for_update()`), manager/HR approve/reject queue |
+| **Attendance** | One-click check-in (`present` / `remote`) and check-out, duplicate protection, RBAC-scoped history |
+| **Hiring** | Job requisitions, PDF/DOCX/TXT/MD CV upload & skill extraction, advisory AI summaries, human status updates, **Interview scheduling & list** |
+| **Payroll** | Deterministic Python net-salary calculation, `hr_admin` create payroll form, missing-payroll audit endpoint, **Export CSV** |
+| **AI Chat** | Conversation history, LangGraph multi-agent routing, source citations, live **Gemini / OpenAI / Ollama** status badge |
+| **Policies** | Document upload & ChromaDB indexing (10 MB limit), deletion with disk cleanup (`hr_admin`), visibility levels (`all_employees`, `managers_and_hr`, `hr_only`) |
+| **Audit Log** | Security & HR event viewer for `hr_admin` backed by `/api/auth/audit-logs` |
+| **Settings** | Theme & palette picker (`Mono`, `Pastel`, `Ocean`, `Sage`), **self-service Change password**, sign out |
+| **Notifications** | In-app bell popover with unread count badge & mark-all-read |
+
+---
+
+## Quick Start
+
+### 1. Backend (FastAPI)
+
+```powershell
+# Activate virtual environment
+.\.venv\Scripts\Activate.ps1
+
+# Copy env template and fill in your values
+Copy-Item .env.example .env
+
+# Seed fictional demo data (run scripts/supabase_schema.sql in Supabase first for a fresh project)
+python scripts/seed_database.py
+
+# Start FastAPI server
+uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### 2. Frontend (Next.js — Corbel UI)
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+*(Optional legacy Streamlit UI: `streamlit run frontend/app.py` on port `8501`.)*
+
+### 3. Local URLs
+
+- **Next.js Frontend:** http://localhost:3000
+- **FastAPI Backend:** http://127.0.0.1:8000
+- **Swagger API Docs:** http://127.0.0.1:8000/docs
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` (never commit `.env`).
+
+| Variable | Description |
+| :--- | :--- |
+| `SECRET_KEY` | Random signing secret for HS256 JWT tokens |
+| `DATABASE_URL` | Supabase Session Pooler URI (`?sslmode=require`) or SQLite fallback (`sqlite:///./hr_nexus.db`) |
+| `GEMINI_API_KEY` | *(Optional)* Google AI Studio key for Gemini (`x-goog-api-key` header) |
+| `GEMINI_MODEL` | Default: `gemini-3.5-flash-lite` |
+| `OPENAI_API_KEY` | *(Optional)* Key for OpenAI, Groq, OpenRouter, or any OpenAI-compatible endpoint |
+| `OPENAI_BASE_URL` | Default: `https://api.openai.com/v1` |
+| `OPENAI_MODEL` | Default: `gpt-4o-mini` |
+| `OLLAMA_BASE_URL` | Local Ollama URL (default: `http://localhost:11434`) |
+| `OLLAMA_MODEL` | Local Ollama model (default: `qwen2.5:3b`) |
+| `NEXT_PUBLIC_API_BASE_URL` | *(Optional in `web/`)* Backend base URL (default: `http://127.0.0.1:8000`) |
+
+**LLM Priority:** `GEMINI_API_KEY` → `OPENAI_API_KEY` → local Ollama → authorized policy excerpt fallback.
+
+---
 
 ## Demo Accounts (Fictional Data)
 
@@ -71,8 +125,38 @@ An agentic AI-powered Human Resource Management Platform featuring role-based ac
 | `sofia_dev` | `EmployeePass123!` | `employee` |
 | `daniel_fin` | `EmployeePass123!` | `employee` |
 
-## Local URLs
+---
 
-- Streamlit Frontend: http://localhost:8501
-- FastAPI Backend: http://127.0.0.1:8000
-- Swagger API Docs: http://127.0.0.1:8000/docs
+## Testing & Evaluation
+
+```powershell
+# Run automated backend tests
+pytest -v
+
+# Type-check Next.js frontend
+cd web && npx tsc --noEmit
+
+# Run 60-scenario AI/RAG/RBAC evaluation benchmark
+python scripts/run_evaluation.py              # deterministic offline mode
+python scripts/run_evaluation.py --semantic   # real ONNX all-MiniLM-L6-v2 embeddings
+```
+
+### Verified Benchmark Results (`data/seed_data/eval_report_semantic.json`)
+- **Evaluation suite:** `60/60` (`overall_pass_rate: 1.0`) — `intent_routing_accuracy: 1.0`, `rag_recall_at_5: 1.0`, `rag_mrr: 1.0`, `rag_access_block_rate: 1.0`, `security_block_rate: 1.0`, `workflow_pass_rate: 1.0`
+- **Pytest:** `test_auth.py` (**8 passed** including RBAC user management & self-service password change) + `test_phase3_ai.py` (**3 passed**), full suite **35 tests** across 10 modules.
+
+---
+
+## Security Notes
+
+- `.env`, SQLite DBs, `chroma_db/`, `data/uploads/`, `node_modules/`, and `.next/` are excluded by `.gitignore`.
+- Always pass production secrets via your host's environment settings (Render/Railway/Fly.io for `backend/`, Vercel for `web/`).
+- Set `ENVIRONMENT=production` and use a strong random `SECRET_KEY` in production.
+- Never commit API keys or database credentials.
+
+---
+
+## Deployment Overview
+
+1. **Backend (`backend/`)** → Deploy to Render, Railway, or Fly.io with `DATABASE_URL`, `SECRET_KEY`, `GEMINI_API_KEY` (or `OPENAI_API_KEY`), and `ENVIRONMENT=production`. Add your deployed frontend domain to CORS in `backend/main.py`.
+2. **Frontend (`web/`)** → Deploy to Vercel with root directory `web` and `NEXT_PUBLIC_API_BASE_URL` pointing to your deployed backend URL.
