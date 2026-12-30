@@ -25,6 +25,7 @@ import {
   CalendarClock,
   Check,
   Clock,
+  Download,
   FileText,
   LayoutGrid,
   LogOut,
@@ -34,6 +35,7 @@ import {
   Search,
   Send,
   Settings,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -56,11 +58,13 @@ import {
   type AnalyticsOverview,
   type Application,
   type AttendanceRecord,
+  type AuditLogItem,
   type ChatMessage,
   type Conversation,
   type Department,
   type Employee,
   type HRDocument,
+  type Interview,
   type Job,
   type LeaveBalance,
   type LeaveRequest,
@@ -79,6 +83,7 @@ type ViewId =
   | "payroll"
   | "assistant"
   | "documents"
+  | "audit"
   | "settings";
 
 const EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -93,6 +98,23 @@ const PALETTE_OPTS: { id: CorbelPalette; label: string; sw: string[] }[] = [
 
 const money2 = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function downloadCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+  const esc = (v: string | number | null | undefined) => {
+    const s = v == null ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 const initialsOf = (name: string) =>
   name
@@ -297,9 +319,19 @@ export default function HRNexusApp() {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [interviews, setInterviews] = useState<Interview[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
   const [documents, setDocuments] = useState<HRDocument[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [interviewForm, setInterviewForm] = useState({
+    application_id: "",
+    scheduled_at: "",
+    interviewer_id: "",
+    feedback: "",
+  });
+  const [interviewSaving, setInterviewSaving] = useState(false);
+  const [interviewError, setInterviewError] = useState<string | null>(null);
   const [bellOpen, setBellOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
 
@@ -469,9 +501,11 @@ export default function HRNexusApp() {
           tasks.push(hrApi.analytics(tok).then(setAnalytics));
           tasks.push(hrApi.jobs(tok).then(setJobs));
           tasks.push(hrApi.applications(tok).then(setApplications));
+          tasks.push(hrApi.interviews(tok).then(setInterviews));
         }
         if (profile.role === "hr_admin") {
           tasks.push(hrApi.users(tok).then(setUserAccounts));
+          tasks.push(hrApi.auditLogs(tok, 100).then(setAuditLogs));
         }
         await Promise.allSettled(tasks);
       } catch (err) {
@@ -544,6 +578,9 @@ export default function HRNexusApp() {
       { id: "assistant", label: "AI Chat", icon: Bot },
       { id: "documents", label: "Policies", icon: FileText },
     );
+    if (user?.role === "hr_admin") {
+      base.push({ id: "audit", label: "Audit Log", icon: ShieldCheck });
+    }
     return base;
   }, [user, leaveRequests]);
 
@@ -860,6 +897,75 @@ export default function HRNexusApp() {
     }
   };
 
+  const handleScheduleInterview = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !user) return;
+    const appId = Number(interviewForm.application_id || applications[0]?.id || 0);
+    if (!appId) {
+      setInterviewError("Select a candidate application first.");
+      return;
+    }
+    if (!interviewForm.scheduled_at) {
+      setInterviewError("Please choose a date and time.");
+      return;
+    }
+    setInterviewError(null);
+    setInterviewSaving(true);
+    try {
+      const iv = await hrApi.scheduleInterview(token, {
+        application_id: appId,
+        scheduled_at: new Date(interviewForm.scheduled_at).toISOString(),
+        interviewer_id: interviewForm.interviewer_id
+          ? Number(interviewForm.interviewer_id)
+          : null,
+        feedback: interviewForm.feedback.trim() || null,
+      });
+      toast(`Scheduled interview for ${iv.candidate_name}`);
+      setInterviewForm((f) => ({ ...f, scheduled_at: "", feedback: "" }));
+      await loadWorkspaceData(token, user);
+    } catch (err) {
+      setInterviewError(err instanceof Error ? err.message : "Failed to schedule interview");
+    } finally {
+      setInterviewSaving(false);
+    }
+  };
+
+  const handleExportEmployeesCsv = () => {
+    downloadCsv(
+      `hr-nexus-employees-${todayIso || "export"}.csv`,
+      ["Code", "Name", "Email", "Phone", "Department", "Designation", "Joining Date", "Status"],
+      filteredEmployees.map((emp) => [
+        emp.employee_code,
+        emp.name,
+        emp.email,
+        emp.phone ?? "",
+        emp.department_name ?? "",
+        emp.designation ?? "",
+        emp.joining_date ?? "",
+        emp.status,
+      ]),
+    );
+    toast(`Exported ${filteredEmployees.length} employee(s) to CSV`);
+  };
+
+  const handleExportPayrollCsv = () => {
+    downloadCsv(
+      `hr-nexus-payroll-${todayIso || "export"}.csv`,
+      ["Employee Code", "Employee Name", "Month", "Base Salary", "Allowances", "Deductions", "Net Salary", "Notes"],
+      payroll.map((p) => [
+        p.employee_code,
+        p.employee_name,
+        p.month,
+        p.base_salary.toFixed(2),
+        p.allowances.toFixed(2),
+        p.deductions.toFixed(2),
+        p.net_salary.toFixed(2),
+        p.notes ?? "",
+      ]),
+    );
+    toast(`Exported ${payroll.length} payroll record(s) to CSV`);
+  };
+
   const handleCheckIn = async (mode: "present" | "remote") => {
     if (!token || !user) return;
     try {
@@ -947,6 +1053,7 @@ export default function HRNexusApp() {
     payroll: "Payroll",
     assistant: "AI Assistant",
     documents: "HR Policies",
+    audit: "Audit Log",
     settings: "Settings",
   };
 
@@ -1420,6 +1527,13 @@ export default function HRNexusApp() {
                         <span className="cb-faint text-xs font-semibold">
                           Role scope: {user.role}
                         </span>
+                        <button
+                          type="button"
+                          onClick={handleExportEmployeesCsv}
+                          className="cb-btn cb-btn-sm"
+                        >
+                          <Download size={14} /> Export CSV
+                        </button>
                         {user.role === "hr_admin" && (
                           <button
                             type="button"
@@ -1937,6 +2051,138 @@ export default function HRNexusApp() {
                         </div>
                       ))}
                     </div>
+
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <form onSubmit={handleScheduleInterview} className="cb-pane grid gap-3 p-5">
+                        <div>
+                          <h2 className="text-[15px] font-semibold">Schedule interview</h2>
+                          <p className="cb-faint text-xs">
+                            Book an interview slot for any candidate application.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Candidate</span>
+                            <select
+                              className="cb-input"
+                              value={
+                                interviewForm.application_id ||
+                                (applications[0] ? String(applications[0].id) : "")
+                              }
+                              onChange={(e) =>
+                                setInterviewForm((f) => ({
+                                  ...f,
+                                  application_id: e.target.value,
+                                }))
+                              }
+                            >
+                              {applications.map((a) => (
+                                <option key={a.id} value={String(a.id)}>
+                                  {a.candidate_name} · {a.job_title}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Date & time</span>
+                            <input
+                              className="cb-input"
+                              type="datetime-local"
+                              value={interviewForm.scheduled_at}
+                              onChange={(e) =>
+                                setInterviewForm((f) => ({
+                                  ...f,
+                                  scheduled_at: e.target.value,
+                                }))
+                              }
+                              required
+                            />
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Interviewer</span>
+                            <select
+                              className="cb-input"
+                              value={interviewForm.interviewer_id}
+                              onChange={(e) =>
+                                setInterviewForm((f) => ({
+                                  ...f,
+                                  interviewer_id: e.target.value,
+                                }))
+                              }
+                            >
+                              <option value="">Unassigned</option>
+                              {employees.map((emp) => (
+                                <option key={emp.id} value={String(emp.id)}>
+                                  {emp.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-xs font-semibold">
+                            <span className="cb-muted">Notes (optional)</span>
+                            <input
+                              className="cb-input"
+                              placeholder="Technical screen focus"
+                              value={interviewForm.feedback}
+                              onChange={(e) =>
+                                setInterviewForm((f) => ({
+                                  ...f,
+                                  feedback: e.target.value,
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+                        {interviewError && (
+                          <p className="text-xs font-semibold text-[var(--cb-down)]">
+                            {interviewError}
+                          </p>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            disabled={interviewSaving}
+                            className="cb-btn cb-btn-ink cb-btn-sm"
+                          >
+                            <CalendarClock size={14} />
+                            {interviewSaving ? "Scheduling..." : "Schedule interview"}
+                          </button>
+                        </div>
+                      </form>
+
+                      <div className="cb-pane grid content-start gap-3 p-5">
+                        <h2 className="text-[15px] font-semibold">Scheduled interviews</h2>
+                        {interviews.length === 0 ? (
+                          <p className="cb-faint text-xs">No interviews scheduled yet.</p>
+                        ) : (
+                          interviews.map((iv) => (
+                            <div
+                              key={iv.id}
+                              className="rounded-[14px] bg-[var(--cb-surface-2)] p-3.5 shadow-[inset_0_0_0_1px_var(--cb-line)]"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <b className="text-sm font-semibold">{iv.candidate_name}</b>
+                                  <p className="cb-faint text-xs">
+                                    {iv.job_title} ·{" "}
+                                    {iv.interviewer_name ?? "Interviewer TBD"}
+                                  </p>
+                                </div>
+                                <span className="cb-well rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                                  {iv.status}
+                                </span>
+                              </div>
+                              <p className="cb-muted mt-1.5 text-xs">
+                                {new Date(iv.scheduled_at).toLocaleString()}
+                              </p>
+                              {iv.feedback && (
+                                <p className="cb-faint mt-1 text-xs">{iv.feedback}</p>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -2036,6 +2282,19 @@ export default function HRNexusApp() {
                         </div>
                       </form>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="cb-faint text-xs font-semibold">
+                        {payroll.length} record(s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleExportPayrollCsv}
+                        className="cb-btn cb-btn-sm"
+                      >
+                        <Download size={14} /> Export CSV
+                      </button>
+                    </div>
 
                     <div className="cb-pane overflow-hidden">
                       <div className="cb-scroll overflow-x-auto">
@@ -2289,6 +2548,61 @@ export default function HRNexusApp() {
                           )}
                         </div>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* AUDIT LOG (HR Admin only) */}
+                {view === "audit" && user.role === "hr_admin" && (
+                  <div className="grid gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-[16px] font-semibold">Security & HR Audit Log</h2>
+                        <p className="cb-faint text-xs">
+                          Showing latest {auditLogs.length} event(s) from Supabase.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadWorkspaceData(token, user)}
+                        className="cb-btn cb-btn-sm"
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    <div className="cb-pane overflow-hidden">
+                      <div className="cb-scroll overflow-x-auto">
+                        <table className="w-full border-collapse text-[13px]">
+                          <thead>
+                            <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                              <th className="border-b border-[var(--cb-line)] px-5 py-3">Time</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3">Action</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3">Entity</th>
+                              <th className="border-b border-[var(--cb-line)] px-4 py-3">User ID</th>
+                              <th className="border-b border-[var(--cb-line)] px-5 py-3">Details</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {auditLogs.map((log) => (
+                              <tr
+                                key={log.id}
+                                className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                              >
+                                <td className="cb-faint whitespace-nowrap px-5 py-3 text-xs">
+                                  {new Date(log.created_at).toLocaleString()}
+                                </td>
+                                <td className="px-4 py-3 font-semibold">{log.action}</td>
+                                <td className="cb-muted px-4 py-3">
+                                  {log.entity_type}
+                                  {log.entity_id != null ? ` #${log.entity_id}` : ""}
+                                </td>
+                                <td className="cb-muted px-4 py-3">{log.user_id ?? "-"}</td>
+                                <td className="cb-muted px-5 py-3">{log.details ?? "-"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 )}

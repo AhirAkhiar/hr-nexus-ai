@@ -157,6 +157,28 @@ export interface NotificationItem {
   created_at: string;
 }
 
+export interface AuditLogItem {
+  id: number;
+  user_id?: number | null;
+  action: string;
+  entity_type: string;
+  entity_id?: number | null;
+  details?: string | null;
+  created_at: string;
+}
+
+export interface Interview {
+  id: number;
+  application_id: number;
+  candidate_name: string;
+  job_title: string;
+  scheduled_at: string;
+  interviewer_id?: number | null;
+  interviewer_name?: string | null;
+  status: string;
+  feedback?: string | null;
+}
+
 export interface SourceReference {
   document_id?: number | null;
   title: string;
@@ -399,6 +421,24 @@ export const hrApi = {
       { method: "PATCH", body: JSON.stringify({ status, recruiter_notes }) },
       token,
     ),
+  interviews: (token: string) =>
+    request<Interview[]>("/api/recruitment/interviews", {}, token),
+  scheduleInterview: (
+    token: string,
+    payload: {
+      application_id: number;
+      scheduled_at: string;
+      interviewer_id?: number | null;
+      feedback?: string | null;
+    },
+  ) =>
+    request<Interview>(
+      "/api/recruitment/interviews",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  auditLogs: (token: string, limit = 100) =>
+    request<AuditLogItem[]>(`/api/auth/audit-logs?limit=${limit}`, {}, token),
   payroll: (token: string) =>
     request<PayrollRecord[]>("/api/payroll?limit=100", {}, token),
   createPayroll: (
