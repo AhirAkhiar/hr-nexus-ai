@@ -1,5 +1,7 @@
 # HR Nexus AI
 
+[![CI](https://github.com/AhirAkhiar/hr-nexus-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/AhirAkhiar/hr-nexus-ai/actions/workflows/ci.yml)
+
 An agentic AI-powered Human Resource Management Platform built with **FastAPI**, **Next.js (Corbel UI)**, **Supabase (PostgreSQL)**, **ChromaDB RAG**, and **LangGraph** multi-agent orchestration — with strict backend RBAC, Argon2 auth, and audit logging.
 
 ---
@@ -8,7 +10,7 @@ An agentic AI-powered Human Resource Management Platform built with **FastAPI**,
 
 - **Modern Next.js Frontend (`web/`)** — Corbel-inspired glassmorphic workspace built with Next.js 16, React, TypeScript, Tailwind CSS v4, `motion`, and `lucide-react`. Includes **Light / Dark mode** and **4 switchable color palettes** (`Mono`, `Pastel`, `Ocean`, `Sage`) persisted in `localStorage`.
 - **FastAPI Backend (`backend/`)** — 10 REST routers backed by **Supabase PostgreSQL 17** (with Row Level Security and covering FK indexes) and automatic SQLite fallback for offline development.
-- **Role-Based Access Control & Audit Logging** — Argon2 password hashing (`argon2-cffi`), HS256 JWT auth, enforced roles (`employee`, `manager`, `hr_admin`), HR-admin login credential provisioning & password reset, self-service password change, and full `audit_logs` tracking.
+- **Role-Based Access Control & Audit Logging** — Argon2 password hashing (`argon2-cffi`), HS256 JWT auth with session revocation on password change/reset, offboarded-user access blocking, enforced roles (`employee`, `manager`, `hr_admin`), HR-admin login credential provisioning & password reset, self-service password change, and full `audit_logs` tracking.
 - **Cloud or Local AI** — Plug in **Google Gemini** (default `gemini-3.5-flash-lite`), any **OpenAI-compatible API** (OpenAI, Groq, OpenRouter), or **local Ollama** (`qwen2.5:3b`). Gracefully falls back to authorized policy excerpts when no LLM is configured.
 - **LangGraph Multi-Agent Orchestration & RAG** — Compiled `StateGraph` supervisor routing across 6 specialist agents (`knowledge_agent`, `leave_agent`, `recruitment_agent`, `payroll_agent`, `analytics_agent`, `employee_agent`) over ChromaDB with ONNX `all-MiniLM-L6-v2` embeddings and document-level access filtering.
 - **Legacy Streamlit UI (`frontend/`)** — Preserved alongside `web/` for convenience.
@@ -16,6 +18,21 @@ An agentic AI-powered Human Resource Management Platform built with **FastAPI**,
 ---
 
 ## Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js 16 Frontend<br/>(Corbel UI / web)"] -->|REST + JWT| API["FastAPI Backend<br/>(10 routers + RBAC)"]
+    API --> DB[("Supabase PostgreSQL 17<br/>(19 tables + RLS)<br/>or SQLite fallback")]
+    API --> Graph["LangGraph Supervisor<br/>(StateGraph)"]
+    Graph --> A1["knowledge_agent"]
+    Graph --> A2["leave_agent"]
+    Graph --> A3["recruitment_agent"]
+    Graph --> A4["payroll_agent"]
+    Graph --> A5["analytics_agent"]
+    Graph --> A6["employee_agent"]
+    A1 --> Chroma[("ChromaDB RAG<br/>(RBAC-filtered)")]
+    Graph --> LLM["Gemini / OpenAI-compatible /<br/>Local Ollama / Excerpt Fallback"]
+```
 
 ```text
 Nova/
@@ -34,7 +51,7 @@ Nova/
 │       └── lib/       # Typed FastAPI client (api.ts)
 ├── frontend/          # Streamlit frontend (optional legacy UI)
 ├── scripts/           # supabase_schema.sql, seed_database.py, run_evaluation.py
-├── tests/             # Pytest suite (10 test modules, 35 tests)
+├── tests/             # Pytest suite (11 test modules, 68 tests)
 ├── .env.example       # Safe environment variable template
 └── pyproject.toml     # Python tooling (ruff, mypy, pytest)
 ```
@@ -143,7 +160,8 @@ python scripts/run_evaluation.py --semantic   # real ONNX all-MiniLM-L6-v2 embed
 
 ### Verified Benchmark Results (`data/seed_data/eval_report_semantic.json`)
 - **Evaluation suite:** `60/60` (`overall_pass_rate: 1.0`) — `intent_routing_accuracy: 1.0`, `rag_recall_at_5: 1.0`, `rag_mrr: 1.0`, `rag_access_block_rate: 1.0`, `security_block_rate: 1.0`, `workflow_pass_rate: 1.0`
-- **Pytest:** `test_auth.py` (**8 passed** including RBAC user management & self-service password change) + `test_phase3_ai.py` (**3 passed**), full suite **35 tests** across 10 modules.
+- **Pytest:** `68 passed` across 11 test modules (including `test_auth.py`, `test_security_fixes.py`, and `test_phase3_ai.py`).
+- **CI:** Automated backend (`pytest`) and frontend (`tsc --noEmit` + `next build`) checks run via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ---
 
