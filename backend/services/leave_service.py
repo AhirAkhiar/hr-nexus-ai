@@ -4,7 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, joinedload
 
-from backend.core.permissions import can_view_employee
+from backend.core.permissions import can_view_employee, is_assigned_manager
 from backend.database.models import (
     Approval,
     Employee,
@@ -370,7 +370,7 @@ def decide_leave_request(
         )
 
     if current_user.role == UserRole.MANAGER.value:
-        if leave_req.employee.manager_id != current_user.employee_id:
+        if not is_assigned_manager(current_user, leave_req.employee.manager_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Managers may only decide leave requests for their direct reports.",

@@ -884,10 +884,13 @@ export default function HRNexusApp() {
     }
     setPwSaving(true);
     try {
-      await hrApi.changePassword(token, {
+      const { access_token } = await hrApi.changePassword(token, {
         current_password: pwForm.current_password,
         new_password: pwForm.new_password,
       });
+      // The old token is revoked by the password change; continue with the new one.
+      window.localStorage.setItem("hr_nexus_token", access_token);
+      setToken(access_token);
       setPwForm({ current_password: "", new_password: "", confirm_password: "" });
       toast("Password updated successfully");
     } catch (err) {

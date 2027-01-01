@@ -7,6 +7,7 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session, joinedload
 
 from backend.core.config import get_settings
+from backend.core.permissions import is_assigned_manager
 from backend.database.models import (
     Application,
     Candidate,
@@ -85,7 +86,7 @@ def _assert_job_access(current_user: User, job: Job) -> None:
     _assert_recruitment_role(current_user)
     if current_user.role == UserRole.HR_ADMIN.value:
         return
-    if job.hiring_manager_id != current_user.employee_id:
+    if not is_assigned_manager(current_user, job.hiring_manager_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Managers may only access recruitment records for their assigned roles.",
@@ -216,6 +217,11 @@ def generate_candidate_screening(
 def list_authorized_jobs(db: Session, current_user: User) -> list[JobRead]:
     """List jobs visible to the authenticated HR Admin or assigned Manager."""
     _assert_recruitment_role(current_user)
+    if (
+        current_user.role == UserRole.MANAGER.value
+        and current_user.employee_id is None
+    ):
+        return []
     query = db.query(Job).options(
         joinedload(Job.department),
         joinedload(Job.hiring_manager),
@@ -231,6 +237,11 @@ def create_job(db: Session, current_user: User, payload: JobCreate) -> JobRead:
     _assert_recruitment_role(current_user)
     hiring_manager_id = payload.hiring_manager_id
     if current_user.role == UserRole.MANAGER.value:
+        if current_user.employee_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account must be linked to an employee profile to create job requisitions.",
+            )
         if hiring_manager_id is not None and hiring_manager_id != current_user.employee_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -292,6 +303,11 @@ def list_authorized_applications(
 ) -> list[ApplicationRead]:
     """List candidate applications authorized for the caller's role."""
     _assert_recruitment_role(current_user)
+    if (
+        current_user.role == UserRole.MANAGER.value
+        and current_user.employee_id is None
+    ):
+        return []
     query = db.query(Application).options(
         joinedload(Application.candidate),
         joinedload(Application.job),
@@ -453,6 +469,11 @@ def list_authorized_interviews(
 ) -> list[InterviewRead]:
     """List interviews visible to the caller's role."""
     _assert_recruitment_role(current_user)
+    if (
+        current_user.role == UserRole.MANAGER.value
+        and current_user.employee_id is None
+    ):
+        return []
     query = db.query(Interview).options(
         joinedload(Interview.application).joinedload(Application.candidate),
         joinedload(Interview.application).joinedload(Application.job),

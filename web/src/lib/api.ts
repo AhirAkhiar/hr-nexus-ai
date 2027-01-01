@@ -289,7 +289,7 @@ export const hrApi = {
     token: string,
     payload: { current_password: string; new_password: string },
   ) =>
-    request<{ status: string }>(
+    request<{ status: string; access_token: string; token_type: string }>(
       "/api/auth/change-password",
       { method: "POST", body: JSON.stringify(payload) },
       token,

@@ -1,5 +1,18 @@
 from functools import lru_cache
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Placeholder values published in this repository; never valid in production.
+INSECURE_SECRET_KEYS = frozenset(
+    {
+        "dev-insecure-secret-key-change-me",
+        "change-this-to-a-long-random-secret-key-in-local-env",
+        "change-this-secret-key-before-deployment",
+    }
+)
+MIN_PRODUCTION_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -39,6 +52,19 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _require_strong_secret_in_production(self) -> "Settings":
+        """Refuse to start in production with a published or short JWT secret."""
+        if self.ENVIRONMENT.strip().lower() not in {"production", "prod"}:
+            return self
+        secret = self.SECRET_KEY.strip()
+        if secret in INSECURE_SECRET_KEYS or len(secret) < MIN_PRODUCTION_SECRET_LENGTH:
+            raise ValueError(
+                "SECRET_KEY must be a random value of at least "
+                f"{MIN_PRODUCTION_SECRET_LENGTH} characters when ENVIRONMENT=production."
+            )
+        return self
 
 
 @lru_cache

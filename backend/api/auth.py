@@ -17,7 +17,7 @@ from backend.database.schemas import (
 from backend.services.audit_service import record_audit_log
 from backend.services.auth_service import (
     authenticate_user,
-    create_access_token,
+    create_user_token,
     get_current_active_user,
     hash_password,
     verify_password,
@@ -44,9 +44,7 @@ def _issue_token_for_user(db: Session, username: str, password: str) -> Token:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    access_token = create_access_token(
-        data={"sub": user.username, "role": user.role}
-    )
+    access_token = create_user_token(user)
     record_audit_log(
         db,
         user_id=user.id,
@@ -248,7 +246,10 @@ def change_own_password(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> dict[str, str]:
-    """Allow the authenticated user to change their own password."""
+    """Change the caller's own password.
+
+    Existing tokens stop working, so a replacement is returned for this session.
+    """
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -269,7 +270,11 @@ def change_own_password(
         entity_id=current_user.id,
         details=f"User '{current_user.username}' changed their own password",
     )
-    return {"status": "password_updated"}
+    return {
+        "status": "password_updated",
+        "access_token": create_user_token(current_user),
+        "token_type": "bearer",
+    }
 
 
 @router.get("/audit-logs", response_model=list[AuditLogRead])

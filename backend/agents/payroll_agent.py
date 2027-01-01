@@ -10,6 +10,11 @@ from backend.database.models import User, UserRole
 from backend.tools import payroll_tools
 
 MONTH_RE = re.compile(r"\b(\d{4}-\d{2})\b")
+# Whole words only, so "allowances" is not read as "all"; "all my ..." is a personal query.
+GROUP_SCOPE_RE = re.compile(
+    r"\ball\b(?!\s+(?:of\s+)?my\b)|\beveryone\b|\bteam payroll\b"
+    r"|\bcompany payroll\b|\bsummary\b"
+)
 
 
 @dataclass
@@ -53,7 +58,7 @@ def handle_payroll_query(
     except HTTPException as exc:
         return PayrollAgentResult(answer=f"Access denied: {exc.detail}")
 
-    if any(phrase in lowered for phrase in ("all", "everyone", "team payroll", "company payroll", "summary")):
+    if GROUP_SCOPE_RE.search(lowered):
         if current_user.role == UserRole.EMPLOYEE.value:
             return PayrollAgentResult(
                 answer="Access denied: Employees can only view their own salary breakdown."

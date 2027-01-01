@@ -20,6 +20,18 @@ def can_view_employee(current_user: User, target_employee: Employee) -> bool:
     return False
 
 
+def is_assigned_manager(current_user: User, manager_id: int | None) -> bool:
+    """Return True if the user's employee profile is the given manager.
+
+    An account without an employee profile never matches, even when the record
+    has no manager assigned (None must not equal None).
+    """
+    return (
+        current_user.employee_id is not None
+        and manager_id == current_user.employee_id
+    )
+
+
 def can_manage_employees(current_user: User) -> bool:
     """Only HR administrators may create or modify employee records."""
     return current_user.role == UserRole.HR_ADMIN.value

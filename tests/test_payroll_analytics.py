@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -23,7 +23,7 @@ def test_payroll_rbac_and_deterministic_calculation(client: TestClient) -> None:
     assert forbidden.status_code == 403
 
     # Manager cannot create payroll or audit missing payroll
-    next_month = "2027-01"
+    next_month = (date.today().replace(day=1) + timedelta(days=32)).strftime("%Y-%m")
     assert (
         client.post(
             "/api/payroll",
@@ -43,7 +43,7 @@ def test_payroll_rbac_and_deterministic_calculation(client: TestClient) -> None:
         == 403
     )
 
-    # HR Admin detects all 4 active employees missing payroll for 2027-01
+    # HR Admin detects all 4 active employees missing payroll for next month
     missing_before = client.get(
         f"/api/payroll/missing?month={next_month}", headers=admin_headers
     )

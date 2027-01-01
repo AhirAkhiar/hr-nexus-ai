@@ -1,6 +1,6 @@
 -- HR Nexus AI — Supabase (PostgreSQL) Schema
 -- Paste this entire script into Supabase Dashboard -> SQL Editor -> New query -> Run.
--- Matches all 18 SQLAlchemy ORM models in backend/database/models.py.
+-- Matches all 19 SQLAlchemy ORM models in backend/database/models.py.
 
 BEGIN;
 
@@ -230,5 +230,28 @@ CREATE INDEX IF NOT EXISTS ix_leave_balances_leave_type_id ON leave_balances(lea
 CREATE INDEX IF NOT EXISTS ix_leave_requests_approver_id ON leave_requests(approver_id);
 CREATE INDEX IF NOT EXISTS ix_leave_requests_leave_type_id ON leave_requests(leave_type_id);
 CREATE INDEX IF NOT EXISTS ix_messages_conversation_id ON messages(conversation_id);
+
+-- Row Level Security: with no policies defined, Supabase's public API roles
+-- (anon, authenticated) are denied all rows. The backend must connect as the
+-- table owner (the default "postgres" role), which bypasses RLS.
+ALTER TABLE departments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hr_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leave_types ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leave_balances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leave_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE candidates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE interviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payroll ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 
 COMMIT;

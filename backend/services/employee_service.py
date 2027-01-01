@@ -14,6 +14,7 @@ from backend.database.schemas import (
     EmployeeUpdate,
 )
 from backend.services.audit_service import record_audit_log
+from backend.services.auth_service import is_offboarded_status
 
 
 def serialize_employee(employee: Employee) -> EmployeeRead:
@@ -222,6 +223,14 @@ def update_employee(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="An employee cannot be their own manager.",
+        )
+
+    if employee_id == current_user.employee_id and is_offboarded_status(
+        updates.get("status")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot offboard your own employee record.",
         )
 
     _validate_employee_references(

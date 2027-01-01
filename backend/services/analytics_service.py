@@ -1,5 +1,6 @@
 from fastapi import HTTPException, status
 import pandas as pd
+from sqlalchemy import false
 from sqlalchemy.orm import Session, joinedload
 
 from backend.core.permissions import filter_authorized_employees
@@ -84,12 +85,14 @@ def get_analytics_overview(db: Session, current_user: User) -> AnalyticsOverview
     job_query = db.query(Job)
     app_query = db.query(Application)
     if current_user.role == UserRole.MANAGER.value:
-        job_query = job_query.filter(
+        # Without an employee profile, "== None" would match unassigned jobs
+        job_scope = (
             Job.hiring_manager_id == current_user.employee_id
+            if current_user.employee_id is not None
+            else false()
         )
-        app_query = app_query.join(Application.job).filter(
-            Job.hiring_manager_id == current_user.employee_id
-        )
+        job_query = job_query.filter(job_scope)
+        app_query = app_query.join(Application.job).filter(job_scope)
 
     jobs = job_query.all()
     apps = app_query.all()
